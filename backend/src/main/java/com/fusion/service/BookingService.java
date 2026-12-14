@@ -21,6 +21,7 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.EnumMap;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -72,9 +73,27 @@ public class BookingService {
                 .status(BookingStatus.PENDING)
                 .totalAmount(totalAmount)
                 .scheduledTime(request.getScheduledTime())
+                .serviceTitle(request.getServiceTitle())
+                .serviceAddress(request.getServiceAddress())
+                .latitude(request.getLatitude())
+                .longitude(request.getLongitude())
+                .scheduledAt(request.getScheduledAt())
                 .build();
 
         return toResponse(bookingRepository.save(booking));
+    }
+
+    @Transactional(readOnly = true)
+    public List<BookingResponse> listBookings() {
+        User currentUser = currentUserService.requireCurrentUser();
+        List<Booking> bookings = switch (currentUser.getRole()) {
+            case COOP_ADMIN -> bookingRepository.findAll();
+            case CUSTOMER -> bookingRepository.findByCustomerId(currentUser.getId());
+            case WORKER -> workerProfileRepository.findByUserId(currentUser.getId())
+                    .map(profile -> bookingRepository.findByWorkerId(profile.getId()))
+                    .orElse(List.of());
+        };
+        return bookings.stream().map(this::toResponse).toList();
     }
 
     @Transactional(readOnly = true)
@@ -157,7 +176,7 @@ public class BookingService {
     }
 
     private BookingResponse toResponse(Booking booking) {
-        return new BookingResponse(
+        BookingResponse response = new BookingResponse(
                 booking.getId(),
                 booking.getCustomer().getId(),
                 booking.getWorker().getId(),
@@ -168,6 +187,12 @@ public class BookingService {
                 booking.getScheduledTime(),
                 booking.getCreatedAt(),
                 booking.getCompletedAt());
+        response.setServiceTitle(booking.getServiceTitle());
+        response.setServiceAddress(booking.getServiceAddress());
+        response.setLatitude(booking.getLatitude());
+        response.setLongitude(booking.getLongitude());
+        response.setScheduledAt(booking.getScheduledAt());
+        return response;
     }
 
     private static Map<BookingStatus, Set<BookingStatus>> buildTransitions() {

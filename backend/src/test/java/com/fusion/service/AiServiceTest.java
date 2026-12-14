@@ -17,7 +17,6 @@ import dev.langchain4j.model.chat.ChatModel;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -44,13 +43,19 @@ class AiServiceTest {
     @Mock
     private CurrentUserService currentUserService;
 
-    @InjectMocks
     private AiService aiService;
 
     private WorkerProfile worker;
 
     @BeforeEach
     void setUp() {
+        aiService = new AiService(
+                chatModel,
+                workerProfileRepository,
+                disputeRepository,
+                currentUserService,
+                "test-api-key");
+
         User u = new User();
         u.setId(1L);
         u.setFullName("Worker 1");
@@ -219,5 +224,35 @@ class AiServiceTest {
 
         assertThat(response.getRawSummary()).contains("temporarily unavailable");
         assertThat(response.getIssue()).isNull();
+    }
+
+    @Test
+    void getDisputeSummary_WithoutGeminiAndReporter_UsesSafeFallback() {
+        Booking booking = new Booking();
+        booking.setId(100L);
+        booking.setJobDescription("Plumbing");
+        booking.setCustomer(worker.getUser());
+        booking.setWorker(worker);
+
+        Dispute dispute = new Dispute();
+        dispute.setBooking(booking);
+        dispute.setReason("Leak remains");
+        dispute.setDescription("The sink still leaks");
+        dispute.setStatus(com.fusion.entity.enums.DisputeStatus.OPEN);
+
+        when(currentUserService.requireCurrentUser()).thenReturn(worker.getUser());
+        when(disputeRepository.findByBookingId(100L)).thenReturn(List.of(dispute));
+
+        AiService serviceWithoutKey = new AiService(
+                chatModel,
+                workerProfileRepository,
+                disputeRepository,
+                currentUserService,
+                "");
+        DisputeSummaryResponse response = serviceWithoutKey.getDisputeSummary(100L);
+
+        assertThat(response.getSuggestedFactsForReview()).contains("Unknown reporter");
+        assertThat(response.getRawSummary()).contains("Offline summary");
+        verify(chatModel, never()).chat(anyString());
     }
 }

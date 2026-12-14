@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 public class EscrowService {
@@ -53,6 +54,17 @@ public class EscrowService {
                 .build();
 
         return toResponse(escrowPaymentRepository.save(escrow));
+    }
+
+    @Transactional(readOnly = true)
+    public List<EscrowResponse> listPayments() {
+        User currentUser = currentUserService.requireCurrentUser();
+        List<EscrowPayment> payments = switch (currentUser.getRole()) {
+            case COOP_ADMIN -> escrowPaymentRepository.findAll();
+            case CUSTOMER -> escrowPaymentRepository.findByBooking_Customer_Id(currentUser.getId());
+            case WORKER -> escrowPaymentRepository.findByBooking_Worker_User_Id(currentUser.getId());
+        };
+        return payments.stream().map(this::toResponse).toList();
     }
 
     @Transactional

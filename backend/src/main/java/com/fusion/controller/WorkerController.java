@@ -1,6 +1,7 @@
 package com.fusion.controller;
 
 import com.fusion.dto.worker.UpdateWorkerAvailabilityRequest;
+import com.fusion.dto.worker.UpdateWorkerProfileRequest;
 import com.fusion.dto.worker.WorkerResponse;
 import com.fusion.service.WorkerService;
 import jakarta.validation.Valid;
@@ -39,5 +40,12 @@ public class WorkerController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateWorkerAvailabilityRequest request) {
         return ResponseEntity.ok(workerService.updateAvailability(id, request));
+    }
+
+    @PutMapping("/{id}/profile")
+    public ResponseEntity<WorkerResponse> updateProfile(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateWorkerProfileRequest request) {
+        return ResponseEntity.ok(workerService.updateProfile(id, request));
     }
 }

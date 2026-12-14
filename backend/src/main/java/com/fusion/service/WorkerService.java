@@ -1,6 +1,7 @@
 package com.fusion.service;
 
 import com.fusion.dto.worker.UpdateWorkerAvailabilityRequest;
+import com.fusion.dto.worker.UpdateWorkerProfileRequest;
 import com.fusion.dto.worker.WorkerResponse;
 import com.fusion.entity.User;
 import com.fusion.entity.WorkerProfile;
@@ -53,6 +54,34 @@ public class WorkerService {
         }
 
         profile.setAvailabilityStatus(request.getAvailabilityStatus());
+        return toResponse(workerProfileRepository.save(profile));
+    }
+
+    @Transactional
+    public WorkerResponse updateProfile(Long workerId, UpdateWorkerProfileRequest request) {
+        User currentUser = currentUserService.requireCurrentUser();
+        WorkerProfile profile = workerProfileRepository.findById(workerId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Worker not found"));
+
+        boolean isAdmin = currentUser.getRole() == Role.COOP_ADMIN;
+        boolean isOwner = currentUser.getRole() == Role.WORKER
+                && profile.getUser().getId().equals(currentUser.getId());
+        if (!isAdmin && !isOwner) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Cannot update this worker profile");
+        }
+
+        if (request.getSkillCategory() != null) {
+            profile.setSkillCategory(request.getSkillCategory());
+        }
+        if (request.getHourlyRate() != null) {
+            profile.setHourlyRate(request.getHourlyRate());
+        }
+        if (request.getExperienceYears() != null) {
+            profile.setExperienceYears(request.getExperienceYears());
+        }
+        if (request.getServiceArea() != null && !request.getServiceArea().isBlank()) {
+            profile.setServiceArea(request.getServiceArea());
+        }
         return toResponse(workerProfileRepository.save(profile));
     }
 

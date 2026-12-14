@@ -8,6 +8,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/v1/payments")
 public class EscrowController {
@@ -16,6 +18,11 @@ public class EscrowController {
 
     public EscrowController(EscrowService escrowService) {
         this.escrowService = escrowService;
+    }
+
+    @GetMapping
+    public ResponseEntity<List<EscrowResponse>> listPayments() {
+        return ResponseEntity.ok(escrowService.listPayments());
     }
 
     @PostMapping("/escrow")

@@ -84,6 +84,17 @@ public class DisputeService {
         return toResponse(dispute);
     }
 
+    @Transactional(readOnly = true)
+    public List<DisputeResponse> listDisputes() {
+        User currentUser = currentUserService.requireCurrentUser();
+        List<Dispute> disputes = switch (currentUser.getRole()) {
+            case COOP_ADMIN -> disputeRepository.findAll();
+            case CUSTOMER -> disputeRepository.findByBooking_Customer_Id(currentUser.getId());
+            case WORKER -> disputeRepository.findByBooking_Worker_User_Id(currentUser.getId());
+        };
+        return disputes.stream().map(this::toResponse).toList();
+    }
+
     @Transactional
     public DisputeResponse resolveDispute(Long id, ResolveDisputeRequest request) {
         Dispute dispute = disputeRepository.findById(id)

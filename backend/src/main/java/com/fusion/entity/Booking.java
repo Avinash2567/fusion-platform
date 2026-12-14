@@ -52,4 +52,14 @@ public class Booking {
     private LocalDateTime createdAt;
 
     private LocalDateTime completedAt;
+
+    private String serviceTitle;
+
+    private String serviceAddress;
+
+    private Double latitude;
+
+    private Double longitude;
+
+    private LocalDateTime scheduledAt;
 }

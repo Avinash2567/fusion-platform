@@ -1,5 +1,7 @@
 package com.fusion.controller;
 
+import com.fusion.dto.ai.AiChatRequest;
+import com.fusion.dto.ai.AiChatResponse;
 import com.fusion.dto.ai.DisputeSummaryResponse;
 import com.fusion.dto.ai.FairPriceRequest;
 import com.fusion.dto.ai.FairPriceResponse;
@@ -28,6 +30,11 @@ public class AiController {
     @PostMapping("/fair-price")
     public ResponseEntity<FairPriceResponse> fairPrice(@Valid @RequestBody FairPriceRequest request) {
         return ResponseEntity.ok(aiService.getFairPrice(request));
+    }
+
+    @PostMapping("/chat")
+    public ResponseEntity<AiChatResponse> chat(@Valid @RequestBody AiChatRequest request) {
+        return ResponseEntity.ok(aiService.chat(request));
     }
 
     @GetMapping("/dispute-summary/{bookingId}")

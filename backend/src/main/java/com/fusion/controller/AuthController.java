@@ -11,6 +11,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -40,7 +41,14 @@ public class AuthController {
 
     @GetMapping("/me")
     public ResponseEntity<Map<String, String>> me(@AuthenticationPrincipal UserDetails userDetails) {
-        return ResponseEntity.ok(Map.of("email", userDetails.getUsername()));
+        return ResponseEntity.ok(authService.getProfile(userDetails.getUsername()));
+    }
+
+    @PutMapping("/me")
+    public ResponseEntity<Map<String, String>> updateMe(
+            @AuthenticationPrincipal UserDetails userDetails,
+            @Valid @RequestBody com.fusion.dto.auth.UpdateProfileRequest request) {
+        return ResponseEntity.ok(authService.updateProfile(userDetails.getUsername(), request));
     }
 
     @GetMapping("/admin-only")

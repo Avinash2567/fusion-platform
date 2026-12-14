@@ -9,4 +9,8 @@ import java.util.List;
 @Repository
 public interface DisputeRepository extends JpaRepository<Dispute, Long> {
     List<Dispute> findByBookingId(Long bookingId);
+
+    List<Dispute> findByBooking_Customer_Id(Long customerId);
+
+    List<Dispute> findByBooking_Worker_User_Id(Long workerUserId);
 }

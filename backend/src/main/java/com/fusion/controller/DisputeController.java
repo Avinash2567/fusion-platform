@@ -9,6 +9,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/v1/disputes")
 public class DisputeController {
@@ -23,6 +25,11 @@ public class DisputeController {
     public ResponseEntity<DisputeResponse> createDispute(@Valid @RequestBody CreateDisputeRequest request) {
         DisputeResponse response = disputeService.createDispute(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @GetMapping
+    public ResponseEntity<List<DisputeResponse>> listDisputes() {
+        return ResponseEntity.ok(disputeService.listDisputes());
     }
 
     @GetMapping("/{id}")
