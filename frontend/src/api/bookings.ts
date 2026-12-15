@@ -1,6 +1,8 @@
 import { request } from './client'
 import type { BookingResponse, CreateBookingRequest, UpdateBookingStatusRequest } from './types'
 
+export const listBookings = (signal?: AbortSignal) => request<BookingResponse[]>('/bookings', { signal })
+
 export const createBooking = (body: CreateBookingRequest) =>
   request<BookingResponse>('/bookings', { method: 'POST', body })
 

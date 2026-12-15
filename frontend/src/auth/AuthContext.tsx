@@ -18,7 +18,7 @@ interface AuthContextValue {
   isAuthenticated: boolean
   /** Shown on the login page after an automatic sign-out. */
   notice: string | null
-  login: (request: LoginRequest) => Promise<Session>
+  login: (request: LoginRequest, expectedRole?: Role) => Promise<Session>
   register: (request: RegisterRequest) => Promise<Session>
   logout: () => void
   hasRole: (...roles: Role[]) => boolean
@@ -55,7 +55,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return next
   }, [])
 
-  const login = useCallback(async (request: LoginRequest) => establish(await authApi.login(request)), [establish])
+  const login = useCallback(
+    async (request: LoginRequest, expectedRole?: Role) => {
+      const response = await authApi.login(request)
+      if (expectedRole && response.role !== expectedRole) {
+        return {
+          token: response.token,
+          userId: response.userId,
+          email: response.email,
+          role: response.role,
+        }
+      }
+      return establish(response)
+    },
+    [establish],
+  )
   const register = useCallback(
     async (request: RegisterRequest) => establish(await authApi.register(request)),
     [establish],

@@ -1,6 +1,8 @@
 import { request } from './client'
 import type { CreateDisputeRequest, DisputeResponse, ResolveDisputeRequest } from './types'
 
+export const listDisputes = () => request<DisputeResponse[]>('/disputes')
+
 export const createDispute = (body: CreateDisputeRequest) =>
   request<DisputeResponse>('/disputes', { method: 'POST', body })
 

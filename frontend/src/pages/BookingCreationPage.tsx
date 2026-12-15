@@ -2,13 +2,16 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
+  ExternalLink,
+  MapPin,
   ShieldCheck,
   Wrench,
   Lock,
 } from 'lucide-react'
+import { fairPrice } from '@/api/ai'
 import { getWorker } from '@/api/workers'
 import { createBooking } from '@/api/bookings'
-import type { WorkerResponse } from '@/api/types'
+import type { FairPriceResponse, WorkerResponse } from '@/api/types'
 import { ApiError } from '@/api/client'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -17,7 +20,9 @@ import { Textarea } from '@/components/ui/Textarea'
 import { Field } from '@/components/ui/Field'
 import { Badge } from '@/components/ui/Badge'
 import { Alert, PageLoader } from '@/components/ui/Feedback'
-import { formatMoney, toApiDateTime } from '@/lib/format'
+import { Modal } from '@/components/ui/Modal'
+import { Toast } from '@/components/ui/Toast'
+import { formatINR, toApiDateTime } from '@/lib/format'
 import { SKILL_LABEL } from '@/lib/labels'
 
 export function BookingCreationPage() {
@@ -30,9 +35,17 @@ export function BookingCreationPage() {
 
   // Form state
   const [jobDescription, setJobDescription] = useState('')
+  const [serviceTitle, setServiceTitle] = useState('')
+  const [serviceAddress, setServiceAddress] = useState('')
+  const [latitude, setLatitude] = useState('')
+  const [longitude, setLongitude] = useState('')
   const [scheduledDate, setScheduledDate] = useState('')
   const [scheduledTime, setScheduledTime] = useState('10:00')
   const [estimatedHours, setEstimatedHours] = useState('2.0')
+  const [fairPriceEstimate, setFairPriceEstimate] = useState<FairPriceResponse | null>(null)
+  const [fairPriceError, setFairPriceError] = useState<string | null>(null)
+  const [estimatingPrice, setEstimatingPrice] = useState(false)
+  const [mapOpen, setMapOpen] = useState(false)
 
   // Validation & Submission state
   const [submitting, setSubmitting] = useState(false)
@@ -56,6 +69,7 @@ export function BookingCreationPage() {
     getWorker(Number(workerId), controller.signal)
       .then((data) => {
         setWorker(data)
+        setServiceTitle(`${SKILL_LABEL[data.skillCategory] ?? data.skillCategory} service`)
         // Set default date to tomorrow
         const tomorrow = new Date()
         tomorrow.setDate(tomorrow.getDate() + 1)
@@ -105,6 +119,46 @@ export function BookingCreationPage() {
 
   const hoursNum = parseFloat(estimatedHours) || 0
   const estimatedTotal = worker.hourlyRate * hoursNum
+  const latitudeValue = Number(latitude)
+  const longitudeValue = Number(longitude)
+  const hasMapCoordinates =
+    latitude.trim() !== '' &&
+    longitude.trim() !== '' &&
+    Number.isFinite(latitudeValue) &&
+    Number.isFinite(longitudeValue) &&
+    latitudeValue >= -90 &&
+    latitudeValue <= 90 &&
+    longitudeValue >= -180 &&
+    longitudeValue <= 180
+  const mapUrl = hasMapCoordinates
+    ? `https://www.openstreetmap.org/?mlat=${latitudeValue}&mlon=${longitudeValue}#map=16/${latitudeValue}/${longitudeValue}`
+    : null
+  const mapEmbedUrl = hasMapCoordinates
+    ? `https://www.openstreetmap.org/export/embed.html?bbox=${longitudeValue - 0.01}%2C${latitudeValue - 0.01}%2C${longitudeValue + 0.01}%2C${latitudeValue + 0.01}&layer=mapnik&marker=${latitudeValue}%2C${longitudeValue}`
+    : null
+
+  const estimateFairPrice = async () => {
+    setEstimatingPrice(true)
+    setFairPriceError(null)
+    try {
+      const estimate = await fairPrice({
+        serviceCategory: worker.skillCategory,
+        estimatedHours: hoursNum,
+        location: serviceAddress.trim() || worker.serviceArea,
+      })
+      if (estimate.suggestedHourlyRate <= 0) {
+        setFairPriceEstimate(null)
+        setFairPriceError('AI pricing is unavailable. The worker rate below remains available.')
+      } else {
+        setFairPriceEstimate(estimate)
+      }
+    } catch (error) {
+      setFairPriceEstimate(null)
+      setFairPriceError(error instanceof ApiError ? error.message : 'AI pricing is temporarily unavailable.')
+    } finally {
+      setEstimatingPrice(false)
+    }
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -156,6 +210,10 @@ export function BookingCreationPage() {
         jobDescription: jobDescription.trim(),
         scheduledTime: apiScheduledTime,
         estimatedHours: hoursNum,
+        ...(serviceTitle.trim() ? { serviceTitle: serviceTitle.trim() } : {}),
+        ...(serviceAddress.trim() ? { serviceAddress: serviceAddress.trim() } : {}),
+        ...(hasMapCoordinates ? { latitude: latitudeValue, longitude: longitudeValue } : {}),
+        scheduledAt: apiScheduledTime,
       })
 
       // Navigate to the newly created booking details
@@ -228,7 +286,7 @@ export function BookingCreationPage() {
                     </Badge>
                   </div>
                   <p className="text-xs text-on-surface-variant mt-0.5">
-                    {formatMoney(worker.hourlyRate)}/hr • Serving {worker.serviceArea}
+                    {formatINR(worker.hourlyRate)}/hr • Serving {worker.serviceArea}
                   </p>
                 </div>
               </div>
@@ -255,10 +313,18 @@ export function BookingCreationPage() {
                 </div>
               </Field>
 
+              <Input
+                id="service-title"
+                label="Service Title"
+                value={serviceTitle}
+                onChange={(event) => setServiceTitle(event.target.value)}
+                placeholder="Short title for your service request"
+              />
+
               {/* Job Description */}
               <Textarea
                 id="job-description"
-                label="Job Description"
+                label="Description / Notes"
                 required
                 error={fieldErrors.jobDescription}
                 hint={`${jobDescription.length}/1000 characters. Detail the tasks, fixtures, and materials required.`}
@@ -268,6 +334,49 @@ export function BookingCreationPage() {
                 onChange={(e) => setJobDescription(e.target.value)}
                 maxLength={1000}
               />
+
+              <div className="space-y-3 rounded-xl border border-customer-card-border bg-customer-canvas p-4">
+                <Input
+                  id="service-address"
+                  label="Service Address"
+                  value={serviceAddress}
+                  onChange={(event) => setServiceAddress(event.target.value)}
+                  placeholder="Street address, city"
+                />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    id="latitude"
+                    label="Latitude (optional)"
+                    type="number"
+                    step="any"
+                    value={latitude}
+                    onChange={(event) => setLatitude(event.target.value)}
+                    placeholder="e.g. 12.9716"
+                  />
+                  <Input
+                    id="longitude"
+                    label="Longitude (optional)"
+                    type="number"
+                    step="any"
+                    value={longitude}
+                    onChange={(event) => setLongitude(event.target.value)}
+                    placeholder="e.g. 77.5946"
+                  />
+                </div>
+                {hasMapCoordinates && mapUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setMapOpen(true)}
+                    className="inline-flex items-center gap-2 text-sm font-semibold text-customer-primary hover:text-customer-primary-hover"
+                  >
+                    <MapPin className="size-4" aria-hidden="true" />
+                    Preview location on OpenStreetMap
+                  </button>
+                )}
+                <p className="text-xs text-slate-600">
+                  The booking API currently does not store service title, address, or coordinates; these fields are for planning only.
+                </p>
+              </div>
 
               {/* Date & Time Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -321,7 +430,7 @@ export function BookingCreationPage() {
                 <div className="flex justify-between items-center text-on-surface-variant">
                   <span>Hourly Worker Rate</span>
                   <span className="font-medium text-on-surface">
-                    {formatMoney(worker.hourlyRate)}
+                    {formatINR(worker.hourlyRate)}
                   </span>
                 </div>
 
@@ -345,9 +454,32 @@ export function BookingCreationPage() {
                     <p className="text-xs text-on-surface-variant">Held in platform escrow</p>
                   </div>
                   <span className="text-2xl font-bold tracking-tight text-on-surface">
-                    {formatMoney(estimatedTotal)}
+                    {formatINR(estimatedTotal)}
                   </span>
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-customer-card-border bg-customer-canvas p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <h4 className="text-sm font-semibold text-slate-900">Optional AI fair-price estimate</h4>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void estimateFairPrice()}
+                    disabled={estimatingPrice || hoursNum < 0.5}
+                  >
+                    {estimatingPrice ? 'Estimating…' : 'Estimate'}
+                  </Button>
+                </div>
+                {fairPriceError && <Toast message={fairPriceError} variant="error" className="mt-3" />}
+                {fairPriceEstimate && (
+                  <div className="mt-3 space-y-1 text-sm text-slate-700">
+                    <p>Suggested hourly rate: <strong>{formatINR(fairPriceEstimate.suggestedHourlyRate)}</strong></p>
+                    <p>Estimated total: <strong>{formatINR(fairPriceEstimate.estimatedTotal)}</strong></p>
+                    <p className="text-xs text-slate-500">{fairPriceEstimate.reasoning}</p>
+                  </div>
+                )}
               </div>
 
               {/* Escrow Guarantee Pill */}
@@ -387,6 +519,33 @@ export function BookingCreationPage() {
           </div>
         </div>
       </form>
+
+      <Modal
+        open={mapOpen}
+        onClose={() => setMapOpen(false)}
+        title="Service location preview"
+        description={serviceAddress || 'Map location based on the entered coordinates.'}
+        size="lg"
+      >
+        {mapEmbedUrl && mapUrl && (
+          <div className="space-y-3">
+            <iframe
+              title="OpenStreetMap location preview"
+              src={mapEmbedUrl}
+              className="h-72 w-full rounded-lg border border-customer-card-border"
+              loading="lazy"
+            />
+            <a
+              href={mapUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 text-sm font-semibold text-customer-primary hover:text-customer-primary-hover"
+            >
+              Open in OpenStreetMap <ExternalLink className="size-4" aria-hidden="true" />
+            </a>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }

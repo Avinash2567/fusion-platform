@@ -14,73 +14,80 @@ import {
   Vote,
 } from 'lucide-react'
 import { getEquityDashboard, getEquityTransactions } from '@/api/coop'
-import type { EquityDashboardResponse, EquityTransactionResponse, EquityTransactionType } from '@/api/types'
+import { listBookings } from '@/api/bookings'
+import type { BookingResponse, EquityDashboardResponse, EquityTransactionResponse, EquityTransactionType } from '@/api/types'
 import { ApiError } from '@/api/client'
-import { useAuth } from '@/auth/AuthContext'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { Badge } from '@/components/ui/Badge'
+import { EmptyState } from '@/components/ui/EmptyState'
 import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
-import { formatDate } from '@/lib/format'
-import { firstName, loadOwnWorker } from '@/lib/ownWorker'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { Toast } from '@/components/ui/Toast'
+import { formatDate, formatINR } from '@/lib/format'
+import { WorkerProfileAccess, useWorkerProfile } from '@/components/worker/WorkerProfileAccess'
 
 type TypeFilter = 'all' | EquityTransactionType
 
 export function WorkerEquityPage() {
-  const { session } = useAuth()
-  const [workerName, setWorkerName] = useState<string | null>(null)
-  const [workerId, setWorkerId] = useState<number | null>(null)
+  const { profile: worker, loading: profileLoading, lookupLoading, error: profileError, lookupById } = useWorkerProfile()
+  const workerId = worker?.id ?? null
   const [dashboard, setDashboard] = useState<EquityDashboardResponse | null>(null)
   const [transactions, setTransactions] = useState<EquityTransactionResponse[]>([])
+  const [completedBookingValue, setCompletedBookingValue] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [profileMissing, setProfileMissing] = useState(false)
 
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
 
   const load = (signal?: AbortSignal) => {
-    if (!session) return
+    if (!worker) {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     setError(null)
-    setProfileMissing(false)
-
-    loadOwnWorker(session.userId, signal)
-      .then((profile) => {
-        if (signal?.aborted) return
-        if (!profile) {
-          setProfileMissing(true)
-          setDashboard(null)
-          setTransactions([])
-          return
-        }
-        setWorkerName(profile.fullName)
-        setWorkerId(profile.id)
-        return Promise.all([
-          getEquityDashboard(profile.id, signal),
-          getEquityTransactions(profile.id, signal),
-        ]).then(([dash, txs]) => {
-          if (signal?.aborted) return
-          setDashboard(dash)
-          setTransactions(
-            [...txs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
-          )
-        })
-      })
-      .catch((err) => {
-        if (signal?.aborted) return
-        setError(err instanceof ApiError ? err.message : 'Unable to load cooperative equity.')
-      })
-      .finally(() => {
-        if (!signal?.aborted) setLoading(false)
-      })
+    Promise.allSettled([
+      getEquityDashboard(worker.id, signal),
+      getEquityTransactions(worker.id, signal),
+      listBookings(signal),
+    ]).then(([dashboardResult, transactionResult, bookingResult]) => {
+      if (signal?.aborted) return
+      if (dashboardResult.status === 'fulfilled') {
+        setDashboard(dashboardResult.value)
+      } else {
+        setDashboard(null)
+        setError(dashboardResult.reason instanceof ApiError ? dashboardResult.reason.message : 'Unable to load cooperative equity.')
+      }
+      if (transactionResult.status === 'fulfilled') {
+        setTransactions([...transactionResult.value].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()))
+      } else {
+        setTransactions([])
+        setError(transactionResult.reason instanceof ApiError ? transactionResult.reason.message : 'Unable to load the equity ledger.')
+      }
+      if (bookingResult.status === 'fulfilled') {
+        const workerBookings = (Array.isArray(bookingResult.value) ? bookingResult.value : [])
+          .filter((booking: BookingResponse) => booking.workerId === worker.id && booking.status === 'COMPLETED')
+        setCompletedBookingValue(workerBookings.reduce((sum, booking) => sum + booking.totalAmount, 0))
+      } else {
+        setCompletedBookingValue(null)
+      }
+    }).finally(() => {
+      if (!signal?.aborted) setLoading(false)
+    })
   }
 
   useEffect(() => {
+    if (!worker) {
+      setLoading(false)
+      return
+    }
     const controller = new AbortController()
     load(controller.signal)
     return () => controller.abort()
-  }, [session?.userId])
+  }, [worker?.id])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -119,16 +126,14 @@ export function WorkerEquityPage() {
     URL.revokeObjectURL(url)
   }
 
-  if (loading) {
+  if (loading || profileLoading) {
     return (
-      <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Loading equity dashboard">
-        <div className="h-28 rounded-2xl bg-surface-container-high" />
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-44 rounded-2xl bg-surface-container-high" />
-          ))}
+      <div className="space-y-6" aria-busy="true" aria-label="Loading equity dashboard">
+        <Skeleton className="h-28" />
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          {[1, 2, 3].map((i) => <Skeleton key={i} className="h-44" />)}
         </div>
-        <div className="h-64 rounded-2xl bg-surface-container-high" />
+        <Skeleton className="h-64" />
       </div>
     )
   }
@@ -140,26 +145,13 @@ export function WorkerEquityPage() {
           <CloudOff className="size-8" />
         </div>
         <h1 className="text-xl font-bold text-primary">Cooperative ledger sync unavailable</h1>
-        <p className="text-sm text-on-surface-variant max-w-md">{error}</p>
+        <Toast message={error} variant="error" />
         <Button onClick={() => load()}>Retry ledger handshake</Button>
       </Card>
     )
   }
 
-  if (profileMissing) {
-    return (
-      <Card className="flex flex-col items-center text-center p-10 rounded-2xl gap-4">
-        <div className="size-16 rounded-2xl bg-secondary-container text-primary flex items-center justify-center">
-          <Sprout className="size-8" />
-        </div>
-        <h1 className="text-xl font-bold text-primary">Worker profile required</h1>
-        <p className="text-sm text-on-surface-variant max-w-lg">
-          Equity endpoints are keyed by worker profile id. GET /workers did not include a profile
-          for user #{session?.userId}.
-        </p>
-      </Card>
-    )
-  }
+  if (!worker) return <WorkerProfileAccess loading={profileLoading} lookupLoading={lookupLoading} error={profileError} onLookup={lookupById} />
 
   const emptyLedger = transactions.length === 0
   const earned = dashboard?.totalEarned ?? 0
@@ -202,6 +194,18 @@ export function WorkerEquityPage() {
             </p>
           </div>
         </div>
+        <Card className="flex flex-col gap-3 border-customer-card-border bg-customer-canvas p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <Badge tone="brand" dot>10% co-op share</Badge>
+              <h2 className="font-semibold text-slate-900">Mutual dividend illustration</h2>
+            </div>
+            <p className="mt-1 text-sm text-slate-600">Estimate based on completed booking totals; the equity API records points, not cash dividends.</p>
+          </div>
+          <p className="text-xl font-bold text-customer-primary">
+            {completedBookingValue === null ? 'Unavailable' : formatINR(completedBookingValue * 0.1)}
+          </p>
+        </Card>
       </header>
 
       {emptyLedger ? (
@@ -210,7 +214,7 @@ export function WorkerEquityPage() {
             <Sprout className="size-9" />
           </div>
           <h2 className="text-xl font-bold text-primary">
-            Welcome to the cooperative{workerName ? `, ${firstName(workerName)}` : ''}
+            Welcome to the cooperative, {worker.fullName.split(/\s+/)[0]}
           </h2>
           <p className="text-sm text-on-surface-variant max-w-lg mt-2">
             Your ledger currently has 0 recorded transactions. Current equity is {current}. Points
@@ -327,20 +331,21 @@ export function WorkerEquityPage() {
             </div>
 
             {filtered.length === 0 ? (
-              <div className="py-10 flex flex-col items-center text-center">
-                <p className="font-semibold text-primary">No matching ledger entries</p>
-                <p className="text-sm text-on-surface-variant mt-1">Nothing matches this search and type filter.</p>
-                <Button
-                  className="mt-4"
-                  variant="secondary"
-                  onClick={() => {
-                    setQuery('')
-                    setTypeFilter('all')
-                  }}
-                >
-                  Reset filters
-                </Button>
-              </div>
+              <EmptyState
+                title="No matching ledger entries"
+                description="Nothing matches this search and type filter."
+                action={
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setQuery('')
+                      setTypeFilter('all')
+                    }}
+                  >
+                    Reset filters
+                  </Button>
+                }
+              />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left min-w-[720px] text-sm">

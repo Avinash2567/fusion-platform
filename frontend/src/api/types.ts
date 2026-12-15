@@ -14,10 +14,20 @@ export type DisputeStatus = 'OPEN' | 'RESOLVED'
 export type EquityTransactionType = 'EARNED' | 'REDEEMED'
 
 /* Auth */
-export interface RegisterRequest { fullName: string; email: string; phone: string; password: string }
+export interface RegisterRequest {
+  fullName: string
+  email: string
+  phone: string
+  password: string
+  role?: Role
+  skillCategory?: SkillCategory
+  hourlyRate?: number
+  experienceYears?: number
+  serviceArea?: string
+}
 export interface LoginRequest { email: string; password: string }
 export interface AuthResponse { token: string; tokenType: string; userId: number; email: string; role: Role }
-export interface CurrentUserResponse { email: string }
+export interface CurrentUserResponse { email: string; fullName: string; phone: string }
 
 /* Workers */
 export interface WorkerResponse {
@@ -40,6 +50,11 @@ export interface CreateBookingRequest {
   jobDescription: string // max 1000
   scheduledTime: string // must be in the future
   estimatedHours: number // min 0.5
+  serviceTitle?: string
+  serviceAddress?: string
+  latitude?: number
+  longitude?: number
+  scheduledAt?: string
 }
 export interface UpdateBookingStatusRequest { status: BookingStatus }
 export interface BookingResponse {
@@ -51,6 +66,11 @@ export interface BookingResponse {
   status: BookingStatus
   totalAmount: number
   scheduledTime: string
+  serviceTitle?: string | null
+  serviceAddress?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  scheduledAt?: string | null
   createdAt: string
   completedAt: string | null
 }

@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react'
 import { ApiError } from '@/api/client'
+import { SKILL_CATEGORIES, type SkillCategory } from '@/api/types'
 import { useAuth } from '@/auth/AuthContext'
 import { ROLE_HOME } from '@/components/layout/navConfig'
 
@@ -24,7 +25,12 @@ import { ROLE_HOME } from '@/components/layout/navConfig'
 const PHONE_PATTERN = /^[+]?[0-9\s\-()]{7,20}$/
 const EMAIL_PATTERN = /^\S+@\S+\.\S+$/
 
-type Errors = Partial<Record<'fullName' | 'email' | 'phone' | 'password' | 'confirmPassword' | 'terms', string>>
+type Errors = Partial<
+  Record<
+    'fullName' | 'email' | 'phone' | 'password' | 'confirmPassword' | 'terms' | 'hourlyRate' | 'experienceYears',
+    string
+  >
+>
 
 export function RegisterPage() {
   const { register } = useAuth()
@@ -42,6 +48,11 @@ export function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [termsAccepted, setTermsAccepted] = useState(true)
+  const [role, setRole] = useState<'CUSTOMER' | 'WORKER'>('CUSTOMER')
+  const [skillCategory, setSkillCategory] = useState<SkillCategory | ''>('')
+  const [hourlyRate, setHourlyRate] = useState('')
+  const [experienceYears, setExperienceYears] = useState('')
+  const [serviceArea, setServiceArea] = useState('')
 
   const [errors, setErrors] = useState<Errors>({})
   const [formError, setFormError] = useState<string | null>(null)
@@ -84,8 +95,18 @@ export function RegisterPage() {
     if (form.confirmPassword && form.confirmPassword !== form.password) {
       next.confirmPassword = 'Passwords do not match.'
     }
+    if (role === 'WORKER' && hourlyRate && (!Number.isFinite(Number(hourlyRate)) || Number(hourlyRate) < 0)) {
+      next.hourlyRate = 'Enter a valid non-negative hourly rate.'
+    }
+    if (
+      role === 'WORKER' &&
+      experienceYears &&
+      (!Number.isInteger(Number(experienceYears)) || Number(experienceYears) < 0)
+    ) {
+      next.experienceYears = 'Enter a valid non-negative number of years.'
+    }
     if (!termsAccepted) {
-      next.terms = 'You must accept the terms to open a customer account.'
+      next.terms = 'You must accept the terms to create an account.'
     }
 
     setErrors(next)
@@ -100,6 +121,11 @@ export function RegisterPage() {
         email: form.email.trim(),
         phone: form.phone.trim(),
         password: form.password,
+        role,
+        ...(role === 'WORKER' && skillCategory ? { skillCategory } : {}),
+        ...(role === 'WORKER' && hourlyRate.trim() ? { hourlyRate: Number(hourlyRate) } : {}),
+        ...(role === 'WORKER' && experienceYears.trim() ? { experienceYears: Number(experienceYears) } : {}),
+        ...(role === 'WORKER' && serviceArea.trim() ? { serviceArea: serviceArea.trim() } : {}),
       })
       navigate(from ?? ROLE_HOME[session.role], { replace: true })
     } catch (error) {
@@ -137,23 +163,45 @@ export function RegisterPage() {
               </span>
             </div>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-on-surface mb-2">Create your customer account</h1>
+          <h1 className="text-2xl sm:text-3xl font-bold text-on-surface mb-2">
+            Create your {role === 'CUSTOMER' ? 'customer' : 'worker'} account
+          </h1>
           <p className="text-sm text-on-surface-variant max-w-md">
-            Book skilled local tradespeople with transparent pricing, guaranteed standards, and milestone escrow.
+            {role === 'CUSTOMER'
+              ? 'Book skilled local tradespeople with transparent pricing and reliable service.'
+              : 'Join the cooperative, share your skills, and connect with local customers.'}
           </p>
 
-          {/* Customer Role Strict Clarification Notice */}
+          <div role="tablist" aria-label="Account type" className="mt-6 grid w-full max-w-sm grid-cols-2 gap-1 rounded-xl bg-surface-container p-1">
+            {(['CUSTOMER', 'WORKER'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                role="tab"
+                aria-selected={role === option}
+                onClick={() => setRole(option)}
+                className={`rounded-lg px-4 py-2.5 text-sm font-semibold transition ${
+                  role === option ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-white/70'
+                }`}
+              >
+                {option === 'CUSTOMER' ? 'Customer' : 'Worker'}
+              </button>
+            ))}
+          </div>
+
+          {/* Account role guidance */}
           <div className="mt-5 w-full bg-surface-container-low rounded-2xl p-4 flex flex-col sm:flex-row items-center sm:items-start text-left gap-3.5 border border-outline-variant/30">
             <div className="shrink-0 size-8 rounded-full bg-secondary-container flex items-center justify-center text-primary mt-0.5">
               <ShieldCheck className="size-4" aria-hidden />
             </div>
             <div className="flex-1 text-center sm:text-left">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-secondary-container text-primary text-xs font-semibold mb-1">
-                Customer Account
+                {role === 'CUSTOMER' ? 'Customer Account' : 'Worker Account'}
               </div>
               <p className="text-xs text-on-surface-variant leading-relaxed">
-                Designated for booking, escrow payments, and home service project tracking. Looking to offer services?
-                Trade guild application is required for worker accreditation.
+                {role === 'CUSTOMER'
+                  ? 'Book local services and track your projects and payments.'
+                  : 'Worker details below are optional and can help customers find the right service.'}
               </p>
             </div>
           </div>
@@ -419,6 +467,65 @@ export function RegisterPage() {
             </div>
           </div>
 
+          {role === 'WORKER' && (
+            <section aria-label="Optional worker details" className="rounded-2xl border border-outline-variant/30 bg-surface-container-low p-4 sm:p-5">
+              <h2 className="font-semibold text-on-surface">
+                Worker details <span className="text-xs font-normal text-secondary">Optional</span>
+              </h2>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="skillCategory" className="text-sm font-semibold text-on-surface">Skill category</label>
+                  <select
+                    id="skillCategory"
+                    value={skillCategory}
+                    onChange={(event) => setSkillCategory(event.target.value as SkillCategory | '')}
+                    className="rounded-xl border border-outline-variant/40 bg-white px-4 py-2.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+                  >
+                    <option value="">Select a skill</option>
+                    {SKILL_CATEGORIES.map((category) => <option key={category} value={category}>{category}</option>)}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="hourlyRate" className="text-sm font-semibold text-on-surface">Hourly rate</label>
+                  <input
+                    id="hourlyRate"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={hourlyRate}
+                    onChange={(event) => setHourlyRate(event.target.value)}
+                    className="rounded-xl border border-outline-variant/40 bg-white px-4 py-2.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+                  />
+                  {errors.hourlyRate && <p className="text-xs text-error">{errors.hourlyRate}</p>}
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="experienceYears" className="text-sm font-semibold text-on-surface">Years of experience</label>
+                  <input
+                    id="experienceYears"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={experienceYears}
+                    onChange={(event) => setExperienceYears(event.target.value)}
+                    className="rounded-xl border border-outline-variant/40 bg-white px-4 py-2.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+                  />
+                  {errors.experienceYears && <p className="text-xs text-error">{errors.experienceYears}</p>}
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="serviceArea" className="text-sm font-semibold text-on-surface">Service area</label>
+                  <input
+                    id="serviceArea"
+                    type="text"
+                    value={serviceArea}
+                    onChange={(event) => setServiceArea(event.target.value)}
+                    placeholder="City or neighborhood"
+                    className="rounded-xl border border-outline-variant/40 bg-white px-4 py-2.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+                  />
+                </div>
+              </div>
+            </section>
+          )}
+
           {/* Terms and Privacy Checkbox */}
           <div className="pt-2">
             <label className="flex items-start gap-3 cursor-pointer select-none">
@@ -431,7 +538,7 @@ export function RegisterPage() {
                 className="mt-1 w-4 h-4 rounded accent-primary text-primary cursor-pointer"
               />
               <span className="text-xs sm:text-sm text-on-surface-variant leading-snug">
-                I agree to FUSION's Terms of Service, Customer Code of Conduct, and Escrow Booking Agreements.
+                I agree to FUSION&apos;s Terms of Service and community guidelines.
               </span>
             </label>
             {errors.terms && (
@@ -452,12 +559,12 @@ export function RegisterPage() {
               {submitting ? (
                 <>
                   <Loader2 className="size-4 animate-spin" aria-hidden />
-                  <span>Creating Customer Account...</span>
+                  <span>Creating {role === 'CUSTOMER' ? 'Customer' : 'Worker'} Account...</span>
                 </>
               ) : (
                 <>
                   <UserCheck className="size-4" aria-hidden />
-                  <span>Create Customer Account</span>
+                  <span>Create {role === 'CUSTOMER' ? 'Customer' : 'Worker'} Account</span>
                 </>
               )}
             </button>

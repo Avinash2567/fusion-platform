@@ -13,18 +13,46 @@ import {
 } from 'lucide-react'
 import { getBooking, updateBookingStatus } from '@/api/bookings'
 import { getWorker } from '@/api/workers'
-import { releaseEscrow, refundEscrow } from '@/api/payments'
-import type { BookingResponse, BookingStatus, WorkerResponse } from '@/api/types'
+import { createEscrow, releaseEscrow, refundEscrow } from '@/api/payments'
+import type { BookingResponse, BookingStatus, EscrowStatus, WorkerResponse } from '@/api/types'
 import { ApiError } from '@/api/client'
 import { useAuth } from '@/auth/AuthContext'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
-import { BookingStatusBadge } from '@/components/ui/StatusBadge'
+import { BookingStatusBadge, EscrowStatusBadge } from '@/components/ui/StatusBadge'
 import { Alert, PageLoader } from '@/components/ui/Feedback'
 import { Modal } from '@/components/ui/Modal'
+import { Badge } from '@/components/ui/Badge'
+import { Toast } from '@/components/ui/Toast'
 import { RaiseDisputeModal } from '@/components/domain/RaiseDisputeModal'
-import { formatDateTime, formatMoney } from '@/lib/format'
+import { formatDateTime, formatINR } from '@/lib/format'
 import { SKILL_LABEL } from '@/lib/labels'
+
+const ESCROW_STATUSES: EscrowStatus[] = ['HELD', 'RELEASED_TO_WORKER', 'REFUNDED']
+
+function readEscrowStatus(value: BookingResponse): EscrowStatus | null {
+  const raw = (value as BookingResponse & { escrowStatus?: unknown }).escrowStatus
+  return typeof raw === 'string' && ESCROW_STATUSES.includes(raw as EscrowStatus)
+    ? raw as EscrowStatus
+    : null
+}
+
+function readCoordinates(value: BookingResponse): { latitude: number; longitude: number; address?: string } | null {
+  const { latitude, longitude, serviceAddress } = value
+  if (
+    typeof latitude !== 'number' ||
+    typeof longitude !== 'number' ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
+  ) return null
+  return {
+    latitude,
+    longitude,
+    ...(serviceAddress ? { address: serviceAddress } : {}),
+  }
+}
 
 export function BookingDetailsPage() {
   const { id } = useParams<{ id: string }>()
@@ -33,9 +61,11 @@ export function BookingDetailsPage() {
 
   const [booking, setBooking] = useState<BookingResponse | null>(null)
   const [worker, setWorker] = useState<WorkerResponse | null>(null)
+  const [escrowStatus, setEscrowStatus] = useState<EscrowStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [actionSuccess, setActionSuccess] = useState<string | null>(null)
+  const [paymentError, setPaymentError] = useState<string | null>(null)
 
   // Raise dispute modal
   const [raiseDisputeOpen, setRaiseDisputeOpen] = useState(false)
@@ -55,6 +85,7 @@ export function BookingDetailsPage() {
   } | null>(null)
 
   const [actionLoading, setActionLoading] = useState(false)
+  const [mapOpen, setMapOpen] = useState(false)
 
   const fetchBookingData = (bookingId: number, signal?: AbortSignal) => {
     setLoading(true)
@@ -63,6 +94,7 @@ export function BookingDetailsPage() {
     getBooking(bookingId, signal)
       .then((b) => {
         setBooking(b)
+        setEscrowStatus(readEscrowStatus(b))
         // Fetch worker information as well
         return getWorker(b.workerId, signal)
           .then((w) => setWorker(w))
@@ -132,6 +164,7 @@ export function BookingDetailsPage() {
     try {
       const updated = await updateBookingStatus(booking.id, { status: newStatus })
       setBooking(updated)
+      setEscrowStatus(readEscrowStatus(updated))
       setActionSuccess(`Booking status updated to ${newStatus}.`)
       setConfirmModal(null)
     } catch (err) {
@@ -150,7 +183,8 @@ export function BookingDetailsPage() {
     setActionSuccess(null)
     setError(null)
     try {
-      await releaseEscrow(booking.id)
+      const payment = await releaseEscrow(booking.id)
+      setEscrowStatus(payment.status)
       setActionSuccess('Payment released to worker from escrow.')
       setConfirmModal(null)
     } catch (err) {
@@ -169,7 +203,8 @@ export function BookingDetailsPage() {
     setActionSuccess(null)
     setError(null)
     try {
-      await refundEscrow(booking.id)
+      const payment = await refundEscrow(booking.id)
+      setEscrowStatus(payment.status)
       setActionSuccess('Refund requested from platform escrow.')
       setConfirmModal(null)
     } catch (err) {
@@ -178,6 +213,25 @@ export function BookingDetailsPage() {
       } else {
         setError('Failed to request escrow refund.')
       }
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleEscrowCreate = async () => {
+    setActionLoading(true)
+    setActionSuccess(null)
+    setError(null)
+    setPaymentError(null)
+    try {
+      const payment = await createEscrow({ bookingId: booking.id, amount: booking.totalAmount })
+      setEscrowStatus(payment.status)
+      setActionSuccess(`Escrow payment created successfully. Status: ${payment.status}.`)
+      setConfirmModal(null)
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : 'Failed to create escrow payment.'
+      setError(message)
+      setPaymentError(message)
     } finally {
       setActionLoading(false)
     }
@@ -201,6 +255,17 @@ export function BookingDetailsPage() {
   }
 
   const currentStepIndex = statusOrder[booking.status]
+  const coordinates = readCoordinates(booking)
+  const mapUrl = coordinates
+    ? `https://www.openstreetmap.org/?mlat=${coordinates.latitude}&mlon=${coordinates.longitude}#map=16/${coordinates.latitude}/${coordinates.longitude}`
+    : null
+  const mapEmbedUrl = coordinates
+    ? `https://www.openstreetmap.org/export/embed.html?bbox=${coordinates.longitude - 0.01}%2C${coordinates.latitude - 0.01}%2C${coordinates.longitude + 0.01}%2C${coordinates.latitude + 0.01}&layer=mapnik&marker=${coordinates.latitude}%2C${coordinates.longitude}`
+    : null
+  const canCreateEscrow =
+    isCustomer &&
+    (booking.status === 'PENDING' || booking.status === 'ACCEPTED') &&
+    (escrowStatus === null || escrowStatus === 'REFUNDED')
 
   return (
     <div className="space-y-8 max-w-5xl mx-auto">
@@ -253,7 +318,7 @@ export function BookingDetailsPage() {
       {/* Progress Timeline */}
       {currentStepIndex >= 0 ? (
         <Card className="border border-outline-variant/30 bg-surface-container-lowest p-6">
-          <div className="flex items-center justify-between relative">
+          <div className="relative hidden items-center justify-between sm:flex">
             <div className="absolute top-1/2 left-0 right-0 h-0.5 bg-outline-variant/30 -translate-y-1/2 z-0" />
             {steps.map((step, idx) => {
               const isPastOrCurrent = currentStepIndex >= idx
@@ -288,6 +353,26 @@ export function BookingDetailsPage() {
               )
             })}
           </div>
+          <ol className="space-y-4 sm:hidden">
+            {steps.map((step, index) => {
+              const isPastOrCurrent = currentStepIndex >= index
+              const isCurrent = currentStepIndex === index
+              return (
+                <li key={step.key} className="flex items-center gap-3">
+                  <span
+                    className={`flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                      isPastOrCurrent ? 'bg-primary-container text-white' : 'bg-surface-container text-on-surface-variant'
+                    }`}
+                  >
+                    {isPastOrCurrent && !isCurrent ? <CheckCircle2 className="size-4" aria-hidden="true" /> : index + 1}
+                  </span>
+                  <span className={isCurrent ? 'font-semibold text-primary-container' : 'text-on-surface-variant'}>
+                    {step.label}{isCurrent ? ' · Current' : ''}
+                  </span>
+                </li>
+              )
+            })}
+          </ol>
         </Card>
       ) : (
         <Alert
@@ -309,6 +394,8 @@ export function BookingDetailsPage() {
               Engagement Scope & Requirements
             </h2>
 
+            {booking.serviceTitle && <p className="font-semibold text-on-surface">{booking.serviceTitle}</p>}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               <div className="flex items-start gap-3 p-3 rounded-xl bg-surface-container-low border border-outline-variant/20">
                 <Wrench className="size-4 text-primary-container shrink-0 mt-0.5" />
@@ -329,11 +416,18 @@ export function BookingDetailsPage() {
                     Scheduled Time
                   </span>
                   <span className="font-semibold text-on-surface">
-                    {formatDateTime(booking.scheduledTime)}
+                    {formatDateTime(booking.scheduledAt ?? booking.scheduledTime)}
                   </span>
                 </div>
               </div>
             </div>
+
+            {booking.serviceAddress && (
+              <div className="space-y-1">
+                <h3 className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">Service Address</h3>
+                <p className="text-sm text-on-surface">{booking.serviceAddress}</p>
+              </div>
+            )}
 
             <div className="space-y-1.5 pt-2">
               <h3 className="text-xs font-semibold text-on-surface-variant uppercase tracking-wider">
@@ -351,6 +445,33 @@ export function BookingDetailsPage() {
               </div>
             )}
           </Card>
+
+          {coordinates && mapUrl && (
+            <Card className="border border-customer-card-border bg-white p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-semibold text-slate-900">Service location</h2>
+                  {coordinates.address && <p className="mt-1 text-sm text-slate-600">{coordinates.address}</p>}
+                  <p className="mt-1 text-xs text-slate-500">
+                    {coordinates.latitude}, {coordinates.longitude}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => setMapOpen(true)}>
+                    Preview map
+                  </Button>
+                  <a
+                    href={mapUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-8 items-center gap-1 rounded-md border border-ink-300 bg-white px-3 text-sm font-semibold text-ink-800 hover:bg-ink-50"
+                  >
+                    OpenStreetMap <ExternalLink className="size-3.5" aria-hidden="true" />
+                  </a>
+                </div>
+              </div>
+            </Card>
+          )}
 
           {/* Assigned Worker / Client Info */}
           {worker && (
@@ -371,7 +492,7 @@ export function BookingDetailsPage() {
                   <p className="font-bold text-base text-on-surface">{worker.fullName}</p>
                   <p className="text-xs text-on-surface-variant">
                     {SKILL_LABEL[worker.skillCategory] ?? worker.skillCategory} •{' '}
-                    {formatMoney(worker.hourlyRate)}/hr
+                    {formatINR(worker.hourlyRate)}/hr
                   </p>
                   <p className="text-xs text-on-surface-variant mt-0.5 flex items-center gap-1">
                     <MapPin className="size-3 text-on-surface-variant/70" />
@@ -447,16 +568,40 @@ export function BookingDetailsPage() {
               <div className="flex justify-between items-center text-on-surface-variant">
                 <span>Total Amount</span>
                 <span className="text-xl font-bold tracking-tight text-on-surface">
-                  {formatMoney(booking.totalAmount)}
+                  {formatINR(booking.totalAmount)}
                 </span>
               </div>
 
-              <div className="p-3 rounded-xl bg-secondary-container/50 border border-outline-variant/20 space-y-1 text-xs text-on-secondary-fixed-variant">
-                <div className="flex items-center gap-1.5 font-semibold text-primary-container">
-                  <ShieldCheck className="size-4" />
-                  <span>Escrow Protection Active</span>
+              <div className="rounded-xl border border-customer-card-border bg-customer-canvas p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-sm font-semibold text-slate-800">Escrow status</span>
+                  {escrowStatus
+                    ? <EscrowStatusBadge status={escrowStatus} />
+                    : <Badge tone="neutral">Not reported</Badge>}
                 </div>
-                <p>Payment is secured and held in trust until verified sign-off.</p>
+                <p className="mt-2 text-xs text-slate-600">
+                  {escrowStatus
+                    ? 'Status returned by the escrow payment service.'
+                    : 'This booking response does not include payment status.'}
+                </p>
+                {canCreateEscrow && (
+                  <Button
+                    fullWidth
+                    className="mt-3 bg-customer-primary text-white hover:bg-customer-primary-hover"
+                    onClick={() =>
+                      setConfirmModal({
+                        open: true,
+                        title: 'Pay Escrow?',
+                        description: `Create an escrow payment of ${formatINR(booking.totalAmount)} for this booking.`,
+                        confirmLabel: 'Confirm Pay Escrow',
+                        variant: 'primary',
+                        action: handleEscrowCreate,
+                      })
+                    }
+                  >
+                    Pay Escrow
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -474,7 +619,7 @@ export function BookingDetailsPage() {
                         setConfirmModal({
                           open: true,
                           title: 'Release Escrow Payment?',
-                          description: `You are about to release ${formatMoney(
+                          description: `You are about to release ${formatINR(
                             booking.totalAmount,
                           )} from platform escrow to the worker. This confirms satisfaction with the service.`,
                           confirmLabel: 'Release Payment',
@@ -518,7 +663,7 @@ export function BookingDetailsPage() {
                         setConfirmModal({
                           open: true,
                           title: 'Request Escrow Refund?',
-                          description: `Submit a request to refund ${formatMoney(
+                          description: `Submit a request to refund ${formatINR(
                             booking.totalAmount,
                           )} from platform escrow back to your account.`,
                           confirmLabel: 'Submit Refund',
@@ -641,7 +786,39 @@ export function BookingDetailsPage() {
               </Button>
             </>
           }
-        />
+        >
+          {confirmModal.title === 'Pay Escrow?' && paymentError && (
+            <Toast
+              message={paymentError}
+              variant="error"
+              onDismiss={() => setPaymentError(null)}
+            />
+          )}
+        </Modal>
+      )}
+
+      {mapEmbedUrl && coordinates && (
+        <Modal
+          open={mapOpen}
+          onClose={() => setMapOpen(false)}
+          title="Service location"
+          description={coordinates.address ?? `${coordinates.latitude}, ${coordinates.longitude}`}
+          size="lg"
+        >
+          <div className="space-y-3">
+            <iframe
+              title="OpenStreetMap booking location"
+              src={mapEmbedUrl}
+              className="h-72 w-full rounded-lg border border-customer-card-border"
+              loading="lazy"
+            />
+            {mapUrl && (
+              <a href={mapUrl} target="_blank" rel="noreferrer" className="text-sm font-semibold text-customer-primary underline">
+                Open in OpenStreetMap
+              </a>
+            )}
+          </div>
+        </Modal>
       )}
 
       {/* Raise Dispute Modal */}

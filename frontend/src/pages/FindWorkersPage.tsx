@@ -1,225 +1,187 @@
-import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { MapPin, Search, Star, Users } from 'lucide-react'
 import { listWorkers } from '@/api/workers'
-import type { WorkerResponse } from '@/api/types'
 import { ApiError } from '@/api/client'
-import { Alert, EmptyState, PageHeader, Skeleton } from '@/components/ui/Feedback'
-import { Card } from '@/components/ui/Card'
-import { Badge } from '@/components/ui/Badge'
+import { SKILL_CATEGORIES, type SkillCategory, type WorkerAvailabilityStatus, type WorkerResponse } from '@/api/types'
 import { AvailabilityBadge } from '@/components/ui/StatusBadge'
-import { buttonClasses } from '@/components/ui/Button'
+import { Badge } from '@/components/ui/Badge'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { Toast } from '@/components/ui/Toast'
+import { formatINR } from '@/lib/format'
 import { SKILL_LABEL } from '@/lib/labels'
-import { formatMoney } from '@/lib/format'
-import { Users, Star, MapPin, Clock, Briefcase, RefreshCw } from 'lucide-react'
 
-/* ── skill icon colour map ─────────────────────────────────── */
-const SKILL_BADGE_TONE = {
-  ELECTRICIAN: 'warning',
-  PLUMBER: 'info',
-  CARPENTER: 'brand',
-  CLEANING: 'success',
-} as const
+type CategoryFilter = SkillCategory | 'ALL'
+type AvailabilityFilter = WorkerAvailabilityStatus | 'ALL'
 
-/* ── individual worker card ────────────────────────────────── */
-function WorkerCard({ worker }: { worker: WorkerResponse }) {
-  const skillTone = SKILL_BADGE_TONE[worker.skillCategory] ?? 'neutral'
-
-  return (
-    <Card className="flex flex-col gap-0 overflow-hidden transition-shadow hover:shadow-md">
-      {/* header strip */}
-      <div className="flex items-start gap-4 border-b border-ink-200 p-5">
-        {/* avatar placeholder */}
-        <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-700 font-semibold text-sm select-none">
-          {worker.fullName
-            ? worker.fullName
-                .split(' ')
-                .slice(0, 2)
-                .map((n) => n[0])
-                .join('')
-                .toUpperCase()
-            : '?'}
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-base font-semibold text-ink-900">{worker.fullName}</p>
-          {worker.skillCategory && (
-            <Badge tone={skillTone} className="mt-1">
-              {SKILL_LABEL[worker.skillCategory] ?? worker.skillCategory}
-            </Badge>
-          )}
-        </div>
-
-        {worker.availabilityStatus && (
-          <AvailabilityBadge status={worker.availabilityStatus} />
-        )}
-      </div>
-
-      {/* detail grid */}
-      <div className="grid grid-cols-2 gap-x-4 gap-y-3 p-5 text-sm">
-        {worker.serviceArea && (
-          <div className="flex items-center gap-2 text-ink-600">
-            <MapPin className="size-4 shrink-0 text-ink-400" aria-hidden />
-            <span className="truncate">{worker.serviceArea}</span>
-          </div>
-        )}
-
-        {worker.hourlyRate != null && (
-          <div className="flex items-center gap-2 text-ink-600">
-            <Clock className="size-4 shrink-0 text-ink-400" aria-hidden />
-            <span>{formatMoney(worker.hourlyRate)}/hr</span>
-          </div>
-        )}
-
-        {worker.rating != null && (
-          <div className="flex items-center gap-2 text-ink-600">
-            <Star className="size-4 shrink-0 text-amber-400 fill-amber-400" aria-hidden />
-            <span>{worker.rating.toFixed(1)}</span>
-          </div>
-        )}
-
-        {worker.experienceYears != null && (
-          <div className="flex items-center gap-2 text-ink-600">
-            <Briefcase className="size-4 shrink-0 text-ink-400" aria-hidden />
-            <span>
-              {worker.experienceYears} yr{worker.experienceYears !== 1 ? 's' : ''}
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* footer action */}
-      <div className="mt-auto border-t border-ink-200 bg-ink-50 px-5 py-3">
-        <Link
-          to={`/workers/${worker.id}`}
-          className={buttonClasses({ variant: 'secondary', size: 'sm', fullWidth: true })}
-        >
-          View profile
-        </Link>
-      </div>
-    </Card>
-  )
+function isSkillCategory(value: string | null): value is SkillCategory {
+  return value !== null && (SKILL_CATEGORIES as readonly string[]).includes(value)
 }
 
-/* ── skeleton card shown while loading ─────────────────────── */
-function WorkerCardSkeleton() {
-  return (
-    <Card className="overflow-hidden">
-      <div className="flex items-start gap-4 border-b border-ink-200 p-5">
-        <Skeleton className="size-11 rounded-full" />
-        <div className="flex-1 space-y-2">
-          <Skeleton className="h-4 w-3/4" />
-          <Skeleton className="h-5 w-1/3" />
-        </div>
-        <Skeleton className="h-5 w-20 rounded-md" />
-      </div>
-      <div className="grid grid-cols-2 gap-3 p-5">
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-2/3" />
-        <Skeleton className="h-4 w-2/3" />
-      </div>
-      <div className="border-t border-ink-200 bg-ink-50 px-5 py-3">
-        <Skeleton className="h-8 w-full" />
-      </div>
-    </Card>
-  )
-}
-
-/* ── page ──────────────────────────────────────────────────── */
 export function FindWorkersPage() {
-  const [workers, setWorkers] = useState<WorkerResponse[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const [workers, setWorkers] = useState<WorkerResponse[]>([])
   const [loading, setLoading] = useState(true)
-  const abortRef = useRef<AbortController | null>(null)
-
-  const fetchWorkers = () => {
-    abortRef.current?.abort()
-    const controller = new AbortController()
-    abortRef.current = controller
-
-    setLoading(true)
-    setError(null)
-
-    listWorkers(controller.signal)
-      .then((data) => {
-        setWorkers(data)
-      })
-      .catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return
-        setError(
-          err instanceof ApiError
-            ? err.message
-            : 'Something went wrong while loading workers. Please try again.',
-        )
-      })
-      .finally(() => {
-        setLoading(false)
-      })
-  }
+  const [error, setError] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [category, setCategory] = useState<CategoryFilter>(() => {
+    const initial = searchParams.get('category')
+    return isSkillCategory(initial) ? initial : 'ALL'
+  })
+  const [availability, setAvailability] = useState<AvailabilityFilter>('ALL')
 
   useEffect(() => {
-    fetchWorkers()
-    return () => abortRef.current?.abort()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const controller = new AbortController()
+    setLoading(true)
+    setError(null)
+    listWorkers(controller.signal)
+      .then(setWorkers)
+      .catch((cause: unknown) => {
+        if (cause instanceof DOMException && cause.name === 'AbortError') return
+        setError(cause instanceof ApiError ? cause.message : 'Workers could not be loaded.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
   }, [])
 
+  useEffect(() => {
+    const queryCategory = searchParams.get('category')
+    setCategory(isSkillCategory(queryCategory) ? queryCategory : 'ALL')
+  }, [searchParams])
+
+  const filteredWorkers = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    return workers.filter((worker) => {
+      const matchesCategory = category === 'ALL' || worker.skillCategory === category
+      const matchesAvailability = availability === 'ALL' || worker.availabilityStatus === availability
+      const matchesSearch =
+        !query ||
+        `${worker.fullName} ${worker.serviceArea} ${SKILL_LABEL[worker.skillCategory]}`.toLowerCase().includes(query)
+      return matchesCategory && matchesAvailability && matchesSearch
+    })
+  }, [availability, category, search, workers])
+
+  const toast = error ? (
+    <div className="fixed right-4 top-20 z-40 w-[min(24rem,calc(100vw-2rem))]">
+      <Toast message={error} variant="error" />
+    </div>
+  ) : null
+
   return (
-    <>
-      <PageHeader
-        title="Find workers"
-        description="Browse electricians, plumbers, carpenters and cleaners in your area."
-        actions={
-          !loading && (
-            <button
-              onClick={fetchWorkers}
-              className={buttonClasses({ variant: 'secondary', size: 'sm' })}
-              aria-label="Refresh worker list"
-            >
-              <RefreshCw className="size-4" aria-hidden />
-              Refresh
-            </button>
-          )
-        }
-      />
+    <div className="mx-auto max-w-7xl space-y-6">
+      {toast}
+      <header>
+        <p className="text-sm font-semibold uppercase tracking-wider text-customer-primary">FUSION directory</p>
+        <h1 className="mt-1 text-3xl font-semibold tracking-tight text-slate-900">Find workers</h1>
+        <p className="mt-2 text-sm text-slate-600">Search verified cooperative workers by skill, area, and availability.</p>
+      </header>
 
-      {/* Error state */}
-      {error && (
-        <Alert tone="danger" title="Could not load workers" className="mb-6">
-          {error}
-        </Alert>
-      )}
+      <Card className="grid gap-3 border border-customer-card-border bg-white p-4 md:grid-cols-[minmax(0,1fr)_14rem_14rem]">
+        <label className="flex items-center gap-3 rounded-xl border border-customer-card-border px-3">
+          <Search className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+          <span className="sr-only">Search workers</span>
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Name, skill, or service area"
+            className="min-w-0 flex-1 border-0 py-2.5 text-sm outline-none"
+          />
+        </label>
+        <label className="sr-only" htmlFor="worker-category">Category</label>
+        <select
+          id="worker-category"
+          value={category}
+          onChange={(event) => setCategory(event.target.value as CategoryFilter)}
+          className="rounded-xl border border-customer-card-border bg-white px-3 py-2.5 text-sm text-slate-700"
+        >
+          <option value="ALL">All skills</option>
+          {SKILL_CATEGORIES.map((skill) => <option key={skill} value={skill}>{SKILL_LABEL[skill]}</option>)}
+        </select>
+        <label className="sr-only" htmlFor="worker-availability">Availability</label>
+        <select
+          id="worker-availability"
+          value={availability}
+          onChange={(event) => setAvailability(event.target.value as AvailabilityFilter)}
+          className="rounded-xl border border-customer-card-border bg-white px-3 py-2.5 text-sm text-slate-700"
+        >
+          <option value="ALL">Any availability</option>
+          <option value="AVAILABLE">Available</option>
+          <option value="ON_JOB">On a job</option>
+          <option value="UNAVAILABLE">Unavailable</option>
+        </select>
+      </Card>
 
-      {/* Loading skeleton grid */}
       {loading && (
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <WorkerCardSkeleton key={i} />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }, (_, index) => (
+            <Card key={index} className="space-y-4 border border-customer-card-border p-5">
+              <Skeleton className="h-5 w-2/3" />
+              <Skeleton className="h-4 w-1/2" />
+              <Skeleton className="h-12 w-full" />
+            </Card>
           ))}
         </div>
       )}
 
-      {/* Empty state */}
-      {!loading && !error && workers !== null && workers.length === 0 && (
+      {!loading && !error && filteredWorkers.length === 0 && (
         <EmptyState
-          icon={Users}
-          title="No workers found"
-          description="There are no registered workers yet. Check back later or ask your co-op admin to register workers."
+          icon={<Users className="size-10" aria-hidden="true" />}
+          title={workers.length === 0 ? 'No workers registered yet' : 'No workers match these filters'}
+          description="Try changing the search, category, or availability filters."
         />
       )}
 
-      {/* Worker grid */}
-      {!loading && workers !== null && workers.length > 0 && (
+      {!loading && !error && filteredWorkers.length > 0 && (
         <>
-          <p className="mb-4 text-sm text-ink-500">
-            {workers.length} worker{workers.length !== 1 ? 's' : ''} available
-          </p>
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {workers.map((worker) => (
-              <WorkerCard key={worker.id} worker={worker} />
+          <p className="text-sm text-slate-500">{filteredWorkers.length} worker{filteredWorkers.length === 1 ? '' : 's'} found</p>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {filteredWorkers.map((worker) => (
+              <Card key={worker.id} className="flex flex-col border border-customer-card-border bg-white p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h2 className="truncate text-lg font-semibold text-slate-900">{worker.fullName}</h2>
+                    <p className="mt-1 text-sm text-slate-600">{SKILL_LABEL[worker.skillCategory]}</p>
+                  </div>
+                  <Badge tone="success">Guild verified</Badge>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <AvailabilityBadge status={worker.availabilityStatus} />
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-50 px-2.5 py-1 text-xs text-slate-600">
+                    <Star className="size-3.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                    {worker.rating.toFixed(1)}
+                  </span>
+                </div>
+                <div className="mt-4 space-y-2 text-sm text-slate-600">
+                  <p><strong className="text-slate-900">{formatINR(worker.hourlyRate)}/hr</strong></p>
+                  <p>{worker.experienceYears} years of experience</p>
+                  <p className="flex items-center gap-1.5">
+                    <MapPin className="size-4 shrink-0 text-slate-400" aria-hidden="true" />
+                    {worker.serviceArea}
+                  </p>
+                </div>
+                <div className="mt-auto flex gap-2 pt-5">
+                  <Button variant="secondary" className="flex-1" onClick={() => navigate(`/workers/${worker.id}`)}>
+                    View details
+                  </Button>
+                  <Button
+                    className="flex-1 bg-customer-primary text-white hover:bg-customer-primary-hover"
+                    disabled={worker.availabilityStatus !== 'AVAILABLE'}
+                    onClick={() => navigate(`/book/${worker.id}`)}
+                  >
+                    Book Now
+                  </Button>
+                </div>
+              </Card>
             ))}
           </div>
         </>
       )}
-    </>
+    </div>
   )
 }

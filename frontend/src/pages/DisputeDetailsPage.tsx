@@ -28,7 +28,9 @@ import { useAuth } from '@/auth/AuthContext'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Alert, PageLoader } from '@/components/ui/Feedback'
-import { formatDateTime, formatMoney } from '@/lib/format'
+import { DisputeStatusBadge } from '@/components/ui/StatusBadge'
+import { Toast } from '@/components/ui/Toast'
+import { formatDateTime, formatINR } from '@/lib/format'
 import { SKILL_LABEL } from '@/lib/labels'
 
 export function DisputeDetailsPage() {
@@ -53,6 +55,11 @@ export function DisputeDetailsPage() {
   const [resolveSuccess, setResolveSuccess] = useState<string | null>(null)
 
   const isAdmin = session?.role === 'COOP_ADMIN'
+  const caseListPath = isAdmin
+    ? '/admin'
+    : session?.role === 'WORKER'
+      ? '/worker/dashboard'
+      : '/disputes'
 
   // Fetch dispute, booking, worker, and AI summary
   useEffect(() => {
@@ -143,10 +150,10 @@ export function DisputeDetailsPage() {
     return (
       <div className="space-y-6">
         <Link
-          to="/my-bookings"
+          to={caseListPath}
           className="inline-flex items-center gap-2 text-sm font-medium text-[#414944] hover:text-[#191d19] transition-colors"
         >
-          <ArrowLeft className="size-4" /> Back to Bookings
+          <ArrowLeft className="size-4" /> Back to Disputes
         </Link>
         <Alert tone="danger" title="Dispute Case Unavailable">
           {error ?? 'The requested dispute case cannot be accessed or you do not have permission.'}
@@ -163,15 +170,15 @@ export function DisputeDetailsPage() {
   const isResolved = dispute.status === 'RESOLVED'
 
   return (
-    <div className="space-y-8 max-w-6xl mx-auto pb-12">
+    <div className="mx-auto max-w-6xl space-y-8 bg-customer-canvas pb-12">
       {/* ── Breadcrumb & Top Navigation ──────────────────────────────── */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <Link
-          to={booking ? `/bookings/${booking.id}` : '/my-bookings'}
+          to={caseListPath}
           className="inline-flex items-center gap-2 text-sm font-semibold text-[#414944] hover:text-[#191d19] transition-colors"
         >
           <ArrowLeft className="size-4" />
-          <span>Back to {booking ? `Booking #${booking.id}` : 'Bookings'}</span>
+          <span>Back to Disputes</span>
         </Link>
 
         {booking && (
@@ -192,18 +199,7 @@ export function DisputeDetailsPage() {
             <span className="text-xs font-bold uppercase tracking-wider text-[#414944]">
               Arbitration Case #{dispute.id}
             </span>
-            <span
-              className={`px-3 py-0.5 rounded-full text-xs font-bold uppercase tracking-wide flex items-center gap-1.5 ${
-                isResolved
-                  ? 'bg-[#dae6d7] text-[#141e15] border border-[#c0c8c2]/60'
-                  : 'bg-amber-100 text-amber-900 border border-amber-300'
-              }`}
-            >
-              <span
-                className={`size-2 rounded-full ${isResolved ? 'bg-[#214e3d]' : 'bg-amber-600'}`}
-              />
-              {dispute.status}
-            </span>
+            <DisputeStatusBadge status={dispute.status} />
           </div>
           <h1 className="text-2xl md:text-3xl font-bold text-[#191d19] tracking-tight">
             Dispute: {dispute.reason}
@@ -391,7 +387,7 @@ export function DisputeDetailsPage() {
                     Total Amount
                   </span>
                   <span className="text-sm font-bold text-[#191d19]">
-                    {formatMoney(booking.totalAmount)}
+                    {formatINR(booking.totalAmount)}
                   </span>
                 </div>
               </div>
@@ -454,15 +450,11 @@ export function DisputeDetailsPage() {
                 </p>
 
                 {resolveError && (
-                  <Alert tone="danger" title="Resolution Failed">
-                    {resolveError}
-                  </Alert>
+                  <Toast message={resolveError} variant="error" />
                 )}
 
                 {resolveSuccess && (
-                  <Alert tone="success" title="Success">
-                    {resolveSuccess}
-                  </Alert>
+                  <Toast message={resolveSuccess} variant="success" />
                 )}
 
                 <div className="space-y-1.5">

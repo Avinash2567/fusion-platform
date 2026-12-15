@@ -1,22 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import {
-  ArrowRight,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  Lock,
-  Mail,
-  Shield,
-  ShieldCheck,
-  Wrench,
-  X,
-  AlertCircle,
-  Loader2,
-} from 'lucide-react'
+import { AlertCircle, ArrowRight, BriefcaseBusiness, Eye, EyeOff, Lock, Mail, ShieldCheck, Users, Wrench } from 'lucide-react'
 import { ApiError } from '@/api/client'
+import type { Role } from '@/api/types'
 import { useAuth } from '@/auth/AuthContext'
 import { ROLE_HOME } from '@/components/layout/navConfig'
+
+const roleOptions: { role: Role; label: string; hint: string; icon: typeof Users }[] = [
+  { role: 'CUSTOMER', label: 'Customer', hint: 'Book trusted local help and manage your service requests.', icon: Users },
+  { role: 'WORKER', label: 'Worker', hint: 'Manage your work, bookings, and cooperative equity.', icon: BriefcaseBusiness },
+  { role: 'COOP_ADMIN', label: 'Admin', hint: 'Restricted tools for authorized cooperative administrators.', icon: ShieldCheck },
+]
 
 export function LoginPage() {
   const { login, notice } = useAuth()
@@ -24,28 +18,34 @@ export function LoginPage() {
   const location = useLocation()
   const from = (location.state as { from?: string } | null)?.from
 
+  const [role, setRole] = useState<Role>('CUSTOMER')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [rememberMe, setRememberMe] = useState(true)
-
-  const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  async function onSubmit(event: FormEvent) {
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const next: typeof errors = {}
-    if (!email.trim()) next.email = 'Enter your email address.'
-    else if (!/^\S+@\S+\.\S+$/.test(email.trim())) next.email = 'Enter a valid email address.'
-    if (!password) next.password = 'Enter your password.'
-    setErrors(next)
     setFormError(null)
-    if (Object.keys(next).length > 0) return
+    if (!email.trim() || !/^\S+@\S+\.\S+$/.test(email.trim())) {
+      setFormError('Enter a valid email address.')
+      return
+    }
+    if (!password) {
+      setFormError('Enter your password.')
+      return
+    }
 
     setSubmitting(true)
     try {
-      const session = await login({ email: email.trim(), password })
+      const session = await login({ email: email.trim(), password }, role)
+      if (session.role !== role) {
+        setFormError(
+          `This account is registered as ${roleOptions.find((option) => option.role === session.role)?.label ?? session.role}. Select that role to sign in.`,
+        )
+        return
+      }
       navigate(from ?? ROLE_HOME[session.role], { replace: true })
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -58,201 +58,166 @@ export function LoginPage() {
     }
   }
 
+  const activeRole = roleOptions.find((option) => option.role === role)!
+  const ActiveIcon = activeRole.icon
+
   return (
-    <div className="w-full min-h-[calc(100vh-14rem)] flex flex-col items-center justify-center px-4 py-8 sm:py-16">
-      {/* Main Card Container */}
-      <div className="w-full max-w-md bg-surface-container-lowest rounded-2xl shadow-xl shadow-on-surface/5 p-6 sm:p-8 relative transition-all duration-300 border border-outline-variant/30">
-        {/* Top Aesthetic Accent Line */}
-        <div className="absolute top-0 left-8 right-8 h-[3px] bg-gradient-to-r from-transparent via-primary to-transparent rounded-full opacity-60"></div>
-
-        {/* Brand Header */}
-        <header className="text-center mb-6">
-          <div className="inline-flex items-center justify-center gap-2 mb-3">
-            <span className="h-8 w-8 rounded-lg bg-primary text-on-primary flex items-center justify-center shadow-xs">
-              <Wrench className="size-4" aria-hidden />
-            </span>
-            <span className="font-bold text-lg tracking-tight text-primary uppercase">FUSION</span>
-          </div>
-          <h1 className="text-2xl font-bold text-on-surface tracking-tight mb-2">Welcome back</h1>
-          <p className="text-sm text-on-surface-variant max-w-xs mx-auto">
-            Sign in to manage your bookings, messages, and project milestones.
-          </p>
-        </header>
-
-        {/* Notice Banner (Session expiry or redirect message) */}
-        {notice && (
-          <div className="mb-5 p-3.5 bg-secondary-container text-on-secondary-fixed-variant rounded-xl flex items-start gap-2.5 text-xs sm:text-sm">
-            <ShieldCheck className="size-4 shrink-0 mt-0.5 text-primary" aria-hidden />
-            <span>{notice}</span>
-          </div>
-        )}
-
-        {/* Form Error Banner */}
-        {formError && (
-          <div
-            role="alert"
-            className="mb-5 p-3.5 bg-error-container text-on-error-container rounded-xl flex items-start justify-between gap-3 text-xs sm:text-sm"
-          >
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="size-4 shrink-0 mt-0.5 text-error" aria-hidden />
-              <div>
-                <p className="font-semibold text-on-error-container">Authentication failed</p>
-                <p className="text-on-error-container/90 mt-0.5">{formError}</p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setFormError(null)}
-              aria-label="Dismiss error"
-              className="text-on-error-container hover:opacity-75 p-0.5"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        )}
-
-        {/* Authentication Form */}
-        <form onSubmit={onSubmit} noValidate className="space-y-4 sm:space-y-5">
-          {/* Email Field */}
-          <div>
-            <label className="block text-xs sm:text-sm font-semibold text-on-surface mb-1.5" htmlFor="email">
-              Email address
-            </label>
-            <div className="relative rounded-xl">
-              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-secondary">
-                <Mail className="size-4" aria-hidden />
-              </div>
-              <input
-                id="email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="alex.morgan@example.com"
-                className={`w-full pl-10 pr-4 py-2.5 bg-surface-container-low text-on-surface text-sm rounded-xl border ${
-                  errors.email ? 'border-error' : 'border-outline-variant/40'
-                } placeholder:text-secondary/70 focus:outline-none focus:border-primary focus:bg-surface-container transition-colors`}
-              />
-            </div>
-            {errors.email && (
-              <p className="flex items-center gap-1.5 mt-1.5 text-error text-xs">
-                <AlertCircle className="size-3.5" aria-hidden />
-                <span>{errors.email}</span>
-              </p>
-            )}
-          </div>
-
-          {/* Password Field */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="block text-xs sm:text-sm font-semibold text-on-surface" htmlFor="password">
-                Password
-              </label>
-              <Link
-                to="/register"
-                className="text-xs text-primary hover:text-primary-container transition-colors font-semibold"
-              >
-                Need help?
-              </Link>
-            </div>
-            <div className="relative rounded-xl">
-              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-secondary">
-                <Lock className="size-4" aria-hidden />
-              </div>
-              <input
-                id="password"
-                name="password"
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
-                className={`w-full pl-10 pr-11 py-2.5 bg-surface-container-low text-on-surface text-sm rounded-xl border ${
-                  errors.password ? 'border-error' : 'border-outline-variant/40'
-                } placeholder:text-secondary/70 focus:outline-none focus:border-primary focus:bg-surface-container transition-colors`}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-secondary hover:text-on-surface transition-colors"
-              >
-                {showPassword ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
-              </button>
-            </div>
-            {errors.password && (
-              <p className="flex items-center gap-1.5 mt-1.5 text-error text-xs">
-                <AlertCircle className="size-3.5" aria-hidden />
-                <span>{errors.password}</span>
-              </p>
-            )}
-          </div>
-
-          {/* Remember Me Checkbox */}
-          <div className="flex items-center justify-between pt-0.5">
-            <label className="flex items-center gap-2.5 cursor-pointer select-none group">
-              <input
-                id="remember-me"
-                name="remember"
-                type="checkbox"
-                checked={rememberMe}
-                onChange={(e) => setRememberMe(e.target.checked)}
-                className="w-4 h-4 rounded text-primary accent-primary cursor-pointer"
-              />
-              <span className="text-xs text-on-surface-variant group-hover:text-on-surface transition-colors">
-                Remember this device for 30 days
+    <main className="min-h-[calc(100vh_-_14rem)] bg-auth-obsidian px-4 py-8 text-white sm:px-8 sm:py-12">
+      <div className="mx-auto grid min-h-[75vh] max-w-6xl overflow-hidden rounded-[2rem] border border-auth-glass-border bg-white/[0.03] shadow-2xl shadow-black/30 backdrop-blur-xl lg:grid-cols-[1.05fr_0.95fr]">
+        <section className="relative flex flex-col justify-between overflow-hidden p-8 sm:p-12 lg:p-14">
+          <div className="absolute -left-24 -top-24 size-80 rounded-full bg-auth-indigo/20 blur-3xl" />
+          <div className="absolute -bottom-28 right-0 size-80 rounded-full bg-auth-violet/20 blur-3xl" />
+          <div className="relative">
+            <Link to="/" className="inline-flex items-center gap-3 text-white">
+              <span className="flex size-11 items-center justify-center rounded-2xl bg-auth-indigo text-white shadow-lg shadow-auth-indigo/20">
+                <Wrench className="size-5" aria-hidden="true" />
               </span>
-            </label>
-          </div>
-
-          {/* Action Button */}
-          <div className="pt-2">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-3 px-6 rounded-xl text-sm font-semibold bg-primary text-on-primary hover:bg-primary-container active:scale-[0.99] transition-all flex items-center justify-center gap-2 shadow-sm disabled:opacity-70 cursor-pointer"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" aria-hidden />
-                  <span>Signing In...</span>
-                </>
-              ) : (
-                <>
-                  <span>Sign In</span>
-                  <ArrowRight className="size-4" aria-hidden />
-                </>
-              )}
-            </button>
-          </div>
-        </form>
-
-        {/* Card Footer */}
-        <div className="mt-6 pt-5 bg-surface-container-low -mx-6 -mb-6 sm:-mx-8 sm:-mb-8 p-6 sm:p-8 rounded-b-2xl border-t border-outline-variant/30 text-center">
-          <p className="text-xs sm:text-sm text-on-surface-variant">
-            Don't have a FUSION account?
-            <Link
-              to="/register"
-              className="font-semibold text-primary hover:text-primary-container ml-1.5 inline-flex items-center transition-colors"
-            >
-              Register as a customer
-              <ChevronRight className="size-4 ml-0.5" aria-hidden />
+              <span className="text-xl font-extrabold tracking-[0.18em]">FUSION</span>
             </Link>
-          </p>
-          <div className="flex items-center justify-center gap-1.5 text-secondary text-[11px] sm:text-xs pt-3">
-            <ShieldCheck className="size-3.5 text-primary" aria-hidden />
-            <span>Secure TLS encrypted authentication • FUSION Platform Services</span>
+            <div className="mt-16 max-w-lg lg:mt-24">
+              <p className="text-sm font-semibold uppercase tracking-[0.22em] text-auth-violet">Work together. Grow together.</p>
+              <h1 className="mt-5 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">
+                A stronger local economy starts here.
+              </h1>
+              <p className="mt-5 max-w-md text-base leading-7 text-white/65">
+                Connect with trusted neighbors, build meaningful work, and share in the value your community creates.
+              </p>
+            </div>
           </div>
-        </div>
-      </div>
+          <div className="relative mt-12 grid gap-4 sm:grid-cols-2">
+            <div className="rounded-2xl border border-auth-glass-border bg-white/[0.04] p-4">
+              <Users className="size-5 text-auth-indigo" aria-hidden="true" />
+              <p className="mt-3 font-semibold">People-powered</p>
+              <p className="mt-1 text-sm text-white/55">A platform built around real community needs.</p>
+            </div>
+            <div className="rounded-2xl border border-auth-glass-border bg-white/[0.04] p-4">
+              <ShieldCheck className="size-5 text-auth-violet" aria-hidden="true" />
+              <p className="mt-3 font-semibold">Protected by design</p>
+              <p className="mt-1 text-sm text-white/55">Secure access for every role in the cooperative.</p>
+            </div>
+          </div>
+        </section>
 
-      {/* Guild Guarantee Micro-Badge */}
-      <aside aria-label="Security guarantee" className="mt-6 flex items-center gap-2 px-4 py-2 bg-surface-container rounded-full text-secondary text-xs border border-outline-variant/20">
-        <Shield className="size-3.5 text-primary" aria-hidden />
-        <span>Protected by 256-bit Bank Grade Trade Protection Protocol</span>
-      </aside>
-    </div>
+        <section className="flex items-center justify-center border-t border-auth-glass-border bg-black/10 p-5 sm:p-10 lg:border-l lg:border-t-0">
+          <div className="w-full max-w-md">
+            <header className="mb-7">
+              <p className="text-sm font-medium text-auth-violet">Welcome back</p>
+              <h2 className="mt-2 text-3xl font-semibold tracking-tight">Sign in to FUSION</h2>
+              <p className="mt-2 text-sm text-white/55">Choose the account type you want to access.</p>
+            </header>
+
+            {notice && (
+              <div role="status" className="mb-5 rounded-xl border border-auth-glass-border bg-white/[0.05] p-3 text-sm text-white/80">
+                {notice}
+              </div>
+            )}
+
+            <div role="tablist" aria-label="Account role" className="grid grid-cols-3 gap-1 rounded-2xl border border-auth-glass-border bg-black/20 p-1.5">
+              {roleOptions.map((option) => {
+                const Icon = option.icon
+                const selected = role === option.role
+                return (
+                  <button
+                    key={option.role}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => {
+                      setRole(option.role)
+                      setFormError(null)
+                    }}
+                    className={`relative flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold transition sm:text-sm ${
+                      selected ? 'bg-white/10 text-white shadow-sm' : 'text-white/55 hover:text-white/90'
+                    }`}
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                    {option.label}
+                    {option.role === 'COOP_ADMIN' && (
+                      <span className="absolute -right-1 -top-2 rounded-full bg-auth-amber px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-black">
+                        SECURE
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+
+            <div className="mt-4 flex items-start gap-2 text-sm text-white/60">
+              <ActiveIcon className="mt-0.5 size-4 shrink-0 text-auth-violet" aria-hidden="true" />
+              <p>{activeRole.hint}</p>
+            </div>
+
+            {formError && (
+              <div role="alert" className="mt-5 flex items-start gap-2.5 rounded-xl border border-red-400/30 bg-red-500/10 p-3.5 text-sm text-red-100">
+                <AlertCircle className="mt-0.5 size-4 shrink-0 text-red-300" aria-hidden="true" />
+                <p>{formError}</p>
+              </div>
+            )}
+
+            <form onSubmit={onSubmit} noValidate className="mt-6 space-y-4">
+              <div>
+                <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-white/80">Email address</label>
+                <div className="relative">
+                  <Mail className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-white/40" aria-hidden="true" />
+                  <input
+                    id="email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(event) => setEmail(event.target.value)}
+                    className="w-full rounded-xl border border-auth-glass-border bg-white/[0.04] py-3 pl-10 pr-4 text-sm text-white outline-none transition placeholder:text-white/30 focus:border-auth-indigo focus:ring-2 focus:ring-auth-indigo/25"
+                    placeholder="you@example.com"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-white/80">Password</label>
+                <div className="relative">
+                  <Lock className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-white/40" aria-hidden="true" />
+                  <input
+                    id="password"
+                    name="password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    className="w-full rounded-xl border border-auth-glass-border bg-white/[0.04] py-3 pl-10 pr-12 text-sm text-white outline-none transition placeholder:text-white/30 focus:border-auth-indigo focus:ring-2 focus:ring-auth-indigo/25"
+                    placeholder="Enter your password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-white/45 hover:text-white"
+                  >
+                    {showPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
+                  </button>
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-auth-indigo px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-auth-indigo/20 transition hover:bg-auth-violet disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {submitting ? 'Signing in…' : 'Sign In'}
+                {!submitting && <ArrowRight className="size-4" aria-hidden="true" />}
+              </button>
+            </form>
+
+            <p className="mt-6 text-center text-sm text-white/55">
+              Don&apos;t have an account?{' '}
+              <Link to="/register" className="font-semibold text-auth-violet hover:text-white">Create one</Link>
+            </p>
+            <p className="mt-6 flex items-center justify-center gap-2 text-xs text-white/40">
+              <ShieldCheck className="size-4" aria-hidden="true" />
+              Secure sign-in for the FUSION community
+            </p>
+          </div>
+        </section>
+      </div>
+    </main>
   )
 }
-

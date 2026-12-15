@@ -13,6 +13,7 @@ import {
   CalendarCheck,
 } from 'lucide-react'
 import { getWorker } from '@/api/workers'
+import { listWorkerReviews, type WorkerReview } from '@/api/reviews'
 import type { WorkerResponse } from '@/api/types'
 import { ApiError } from '@/api/client'
 import { useAuth } from '@/auth/AuthContext'
@@ -20,8 +21,11 @@ import { AvailabilityBadge } from '@/components/ui/StatusBadge'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
+import { EmptyState } from '@/components/ui/EmptyState'
+import { Skeleton } from '@/components/ui/Skeleton'
+import { Toast } from '@/components/ui/Toast'
 import { Alert, PageLoader } from '@/components/ui/Feedback'
-import { formatMoney } from '@/lib/format'
+import { formatINR } from '@/lib/format'
 import { SKILL_LABEL } from '@/lib/labels'
 
 export function WorkerProfilePage() {
@@ -32,6 +36,9 @@ export function WorkerProfilePage() {
   const [worker, setWorker] = useState<WorkerResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [reviews, setReviews] = useState<WorkerReview[]>([])
+  const [reviewsLoading, setReviewsLoading] = useState(true)
+  const [reviewsError, setReviewsError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!id || Number.isNaN(Number(id))) {
@@ -65,6 +72,27 @@ export function WorkerProfilePage() {
     return () => controller.abort()
   }, [id])
 
+  useEffect(() => {
+    if (!id || Number.isNaN(Number(id))) {
+      setReviewsLoading(false)
+      return
+    }
+
+    const controller = new AbortController()
+    setReviewsLoading(true)
+    setReviewsError(null)
+    listWorkerReviews(Number(id), controller.signal)
+      .then(setReviews)
+      .catch((cause: unknown) => {
+        if (controller.signal.aborted) return
+        setReviewsError(cause instanceof ApiError ? cause.message : 'Reviews could not be loaded.')
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setReviewsLoading(false)
+      })
+    return () => controller.abort()
+  }, [id])
+
   if (loading) {
     return <PageLoader label="Loading worker profile" />
   }
@@ -86,6 +114,7 @@ export function WorkerProfilePage() {
             Return to Marketplace
           </Button>
         </div>
+
       </div>
     )
   }
@@ -188,7 +217,7 @@ export function WorkerProfilePage() {
                 Standard Rate
               </span>
               <div className="text-2xl sm:text-3xl font-bold tracking-tight text-on-surface">
-                {formatMoney(worker.hourlyRate)}
+                {formatINR(worker.hourlyRate)}
                 <span className="text-sm font-normal text-on-surface-variant"> / hour</span>
               </div>
               <p className="text-xs text-primary-container font-medium mt-0.5 flex items-center lg:justify-end gap-1">
@@ -349,7 +378,7 @@ export function WorkerProfilePage() {
                   <Clock className="size-4 text-on-surface-variant/70" /> Hourly Rate
                 </span>
                 <span className="font-semibold text-on-surface">
-                  {formatMoney(worker.hourlyRate)}
+                  {formatINR(worker.hourlyRate)}
                 </span>
               </div>
 
@@ -420,6 +449,50 @@ export function WorkerProfilePage() {
           </Card>
         </div>
       </div>
+
+      <section aria-labelledby="worker-reviews-heading" className="space-y-4">
+        <div>
+          <h2 id="worker-reviews-heading" className="text-xl font-semibold text-on-surface">Customer reviews</h2>
+          <p className="mt-1 text-sm text-on-surface-variant">Feedback shared by customers after completed work.</p>
+        </div>
+        {reviewsError && <Toast message={reviewsError} variant="error" />}
+        {reviewsLoading && (
+          <div className="space-y-3">
+            <Skeleton className="h-24 w-full rounded-xl" />
+            <Skeleton className="h-24 w-full rounded-xl" />
+          </div>
+        )}
+        {!reviewsLoading && !reviewsError && reviews.length === 0 && (
+          <EmptyState
+            icon={<Star className="size-10" aria-hidden="true" />}
+            title="No reviews yet"
+            description="Customer feedback will appear here after this worker completes a booking."
+          />
+        )}
+        {!reviewsLoading && !reviewsError && reviews.length > 0 && (
+          <div className="grid gap-3 md:grid-cols-2">
+            {reviews.map((review) => {
+              const date = new Date(review.createdAt)
+              const dateLabel = Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString()
+              return (
+                <Card key={review.id} className="border border-outline-variant/30 bg-white p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-on-surface">{review.customerName}</p>
+                      {dateLabel && <p className="mt-1 text-xs text-on-surface-variant">{dateLabel}</p>}
+                    </div>
+                    <Badge tone="warning">
+                      <Star className="mr-1 size-3.5 fill-current" aria-hidden="true" />
+                      {review.rating.toFixed(1)}
+                    </Badge>
+                  </div>
+                  <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-on-surface-variant">{review.comment}</p>
+                </Card>
+              )
+            })}
+          </div>
+        )}
+      </section>
     </div>
   )
 }

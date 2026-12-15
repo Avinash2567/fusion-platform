@@ -12,3 +12,11 @@ export const formatDate = (value: string) => dateOnly.format(new Date(value))
 
 /** Converts an <input type="datetime-local"> value ("2026-10-10T10:00") to the backend format. */
 export const toApiDateTime = (localValue: string) => (localValue.length === 16 ? `${localValue}:00` : localValue)
+const inrFormatter = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+});
+
+export function formatINR(amount: number): string {
+  return inrFormatter.format(amount);
+}

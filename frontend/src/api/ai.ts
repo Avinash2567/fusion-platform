@@ -17,3 +17,14 @@ export const fairPrice = (body: FairPriceRequest) =>
 
 export const disputeSummary = (bookingId: number) =>
   request<DisputeSummaryResponse>(`/ai/dispute-summary/${bookingId}`)
+
+export interface AiChatResponse {
+  reply: string
+  fallback: boolean
+}
+
+export const chatWithAi = (message: string, context?: string) =>
+  request<AiChatResponse>('/ai/chat', {
+    method: 'POST',
+    body: { message, ...(context ? { context } : {}) },
+  })
