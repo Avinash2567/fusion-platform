@@ -1,82 +1,59 @@
-# FUSION Platform
+# FUSION
 
-FUSION is organized as a monorepo containing the Spring Boot backend and React frontend.
+FUSION is an artisan and worker co-op marketplace with 90/10 co-op escrow allocation. It provides role-based Customer, Worker, and Admin portals, dispute resolution, welfare claims, skill certificates, a service catalog, booking chat, and a Gemini AI Copilot.
+
+## Tech stack
+
+| Area | Technologies |
+| --- | --- |
+| Backend | Java 17, Spring Boot, Spring Security (JWT), H2, JPA |
+| AI | LangChain4j (Gemini) |
+| Frontend | React, TypeScript, Vite, Tailwind CSS |
 
 ## Repository structure
 
 ```text
 fusion-platform/
-├── backend/   # Spring Boot application; Maven
-├── frontend/  # React, Vite, TypeScript, Tailwind CSS, React Router
-├── .gitignore
-└── README.md
+├── backend/   # Spring Boot application and Maven Wrapper
+└── frontend/  # React application, TypeScript, Vite, and Tailwind CSS
 ```
 
-The backend and frontend retain their own module-level configuration files.
+## Quick start
 
-## Prerequisites
+Prerequisites: Java 17, Node.js 20 or later, and npm.
 
-- Java 17 or later
-- Node.js and npm
-- Network access may be needed for Maven or npm to download uncached dependencies.
+Set the backend environment variables locally. Replace the placeholders with your own values; do not commit secrets. `GEMINI_API_KEY` is needed for Gemini features.
 
-The backend includes Maven Wrapper scripts, so a separate Maven installation is not required.
-
-## Frontend
-
-From the repository root, in PowerShell:
+PowerShell:
 
 ```powershell
-Set-Location frontend
-Copy-Item .env.example .env
-npm ci
-npm run dev
+$env:GEMINI_API_KEY = "<your-gemini-api-key>"
+$env:JWT_SECRET = "<your-local-jwt-secret>"
 ```
 
-The example environment file configures `VITE_API_BASE_URL` and `VITE_CURRENCY`. Review and adjust local values if needed; do not put secrets in frontend variables because Vite-exposed variables are available to client-side code.
+Start the backend from the `backend/` directory:
 
-The development server is configured for `http://localhost:5173`.
-
-Available checks:
-
-```powershell
-npm run typecheck
-npm run build
+```bash
+./mvnw spring-boot:run
 ```
 
-There is no test script defined in the frontend package configuration.
+In another terminal, start the frontend from the `frontend/` directory:
 
-## Backend
-
-Set `JWT_SECRET` in the local process environment before starting the backend. Set `GEMINI_API_KEY` as well when using backend functionality that requires the Gemini API. Keep these values out of tracked files and source control.
-
-From the repository root, in PowerShell:
-
-```powershell
-Set-Location backend
-.\mvnw.cmd spring-boot:run
+```bash
+npm install && npm run dev
 ```
 
-The frontend documentation expects the backend at `http://localhost:8080`.
+## Seeded demo accounts
 
-Run backend tests:
+The backend seeds the following demo users when the database is empty:
 
-```powershell
-.\mvnw.cmd test
-```
+| Role | Email | Password |
+| --- | --- | --- |
+| Admin | `admin@fusion.coop` | `Admin@123` |
+| Worker | `krish@fusion.coop` | `Worker@123` |
+| Worker | `pavan@fusion.coop` | `Worker@123` |
+| Worker | `rishi@fusion.coop` | `Worker@123` |
+| Customer | `customer1@fusion.coop` | `Customer@123` |
+| Customer | `customer2@fusion.coop` | `Customer@123` |
 
-Build/package the backend:
-
-```powershell
-.\mvnw.cmd package
-```
-
-The Maven Wrapper may need network access to obtain Maven or project dependencies that are not already cached.
-
-### JWT test configuration
-
-The reviewed test run reported application-context errors because the effective JWT signing key was empty or too short. JJWT requires an HMAC key of at least 256 bits. Before running tests, configure `JWT_SECRET` locally with a test-only value that meets the requirement as interpreted by the application. Do not reuse a production secret or commit the test value.
-
-## Build verification status
-
-Build and test results depend on the local environment. No successful build is implied by these instructions.
+These are development demo credentials; change or disable seed data before deploying to a shared or production environment.
